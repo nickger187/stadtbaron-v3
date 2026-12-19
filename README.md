@@ -1,6 +1,6 @@
 # Stadtbaron 3D – Lüdenscheid-Edition
 
-**▶ Jetzt spielen: [nickger187.github.io/stadtbaron-v2](https://nickger187.github.io/stadtbaron-v2/)**
+**▶ Jetzt spielen: [nickger187.github.io/stadtbaron-v2](https://nickger187.github.io/stadtbaron-v3/)**
 
 Ein 3D-Brettspiel über Grundstücke, Häuser und Mieten – mit Straßen aus Lüdenscheid.
 Läuft komplett im Browser (Three.js), auch online mit Freunden.
