@@ -836,24 +836,38 @@ export class Game {
   // toPot: Steuern/Strafen – landen bei der Hausregel „Stadtpark-Kasse“ in der Kasse statt bei der Bank
   async pay(p, amount, creditor, reason = '', toPot = false) {
     if (amount <= 0 || p.bankrupt) return true;
-    if (p.money < amount) {
-      this.log(`⚠️ ${p.name} fehlen ${amount - p.money} € (${reason}).`);
-      let res = 'paid';
-      if (p.ai) AI.raiseFunds(this, p, amount);
-      else res = await this.decide(p, 'raiseFunds', [p, amount, creditor], () => { AI.raiseFunds(this, p, amount); return 'paid'; });
-      const mate = this.partner(p);
-      if (p.money < amount && mate && !mate.bankrupt) {
-        // Teamkasse: der Partner beleiht bzw. verkauft auch eigene Grundstücke
-        this.log(`👥 ${mate.name} springt ein und beschafft Geld fürs Team.`);
-        AI.raiseFunds(this, mate, amount);
+    // Während einer Zahlung steht die Figur: Handeln, Bauen und Beleihen sind wieder erlaubt
+    // (Phase „paying“ statt „moving“), damit man z. B. per Tausch an Geld kommen kann.
+    const prevPhase = this.phase;
+    if (prevPhase === 'moving') this.phase = 'paying';
+    try {
+      for (let tries = 0; tries < 5; tries++) {
+        if (p.money < amount) {
+          this.log(`⚠️ ${p.name} fehlen ${amount - p.money} € (${reason}).`);
+          let res = 'paid';
+          if (p.ai) AI.raiseFunds(this, p, amount);
+          else res = await this.decide(p, 'raiseFunds', [p, amount, creditor], () => { AI.raiseFunds(this, p, amount); return 'paid'; });
+          const mate = this.partner(p);
+          if (p.money < amount && mate && !mate.bankrupt) {
+            // Teamkasse: der Partner beleiht bzw. verkauft auch eigene Grundstücke
+            this.log(`👥 ${mate.name} springt ein und beschafft Geld fürs Team.`);
+            AI.raiseFunds(this, mate, amount);
+          }
+          if (p.money < amount || res === 'bankrupt') {
+            await this.bankrupt(p, creditor);
+            return false;
+          }
+          this.achieve(p, 'rescue');
+        }
+        await this.decide(p, 'swipeCard', [p, amount, creditor && !creditor.bankrupt ? creditor : null, reason], () => {});
+        // Wurde während der Zahlung Geld weggehandelt oder verbaut? Dann erst wieder Geld beschaffen.
+        if (p.money >= amount || p.bankrupt) break;
       }
-      if (p.money < amount || res === 'bankrupt') {
-        await this.bankrupt(p, creditor);
-        return false;
-      }
-      this.achieve(p, 'rescue');
+      if (p.bankrupt) return false;
+      if (p.money < amount) { await this.bankrupt(p, creditor); return false; }
+    } finally {
+      if (this.phase === 'paying') this.phase = prevPhase;
     }
-    await this.decide(p, 'swipeCard', [p, amount, creditor && !creditor.bankrupt ? creditor : null, reason], () => {});
     p.money -= amount;
     this.ui.moneyFx(p, -amount);
     if (creditor && !creditor.bankrupt) {
@@ -928,6 +942,8 @@ export class Game {
   actBlockReason(p) {
     if (this.rules.ownTurnOnly && p.id !== this.current) return 'Hausregel: Bauen und Handeln nur im eigenen Zug.';
     if (this.phase === 'order') return 'Erst wird um die Reihenfolge gewürfelt.';
+    if (this.auctioning) return 'Gerade läuft eine Versteigerung – danach geht es wieder.';
+    if (this.phase === 'moving') return 'Die Figur zieht gerade – gleich geht es wieder.';
     return 'Gerade nicht möglich – warte, bis die Figur steht bzw. die Versteigerung vorbei ist.';
   }
 

@@ -78,6 +78,7 @@ export class UI {
     if (this.controller) {
       document.body.classList.add('controller');
       $('#ctrl').classList.remove('hidden');
+      this.watchDock();
     }
     // Auf dem Handy startet das Protokoll zugeklappt (📜 öffnet es)
     if (window.matchMedia('(max-width: 720px), (max-height: 520px)').matches) {
@@ -151,9 +152,9 @@ export class UI {
     while (el.children.length > 250) el.removeChild(el.firstChild);
     el.scrollTop = el.scrollHeight;
     if (this.controller) {
-      this.recent = [...(this.recent || []), msg].slice(-6);
+      this.recent = [...(this.recent || []), msg].slice(-30);
       const c = $('#c-log');
-      if (c) c.innerHTML = this.recent.map((x) => `<div>${esc(x)}</div>`).join('');
+      if (c) c.innerHTML = this.recent.slice().reverse().map((x) => `<div>${esc(x)}</div>`).join('');
     }
   }
 
@@ -164,28 +165,53 @@ export class UI {
     const me = g.players[this.myId];
     const el = $('#ctrl');
     if (!me || !el) return;
+    const tab = this.ctrlTab || 'props';
+    const scroll = el.querySelector('.c-pane')?.scrollTop || 0;
     const own = FIELDS.filter((f) => BUYABLE(f) && g.props[f.index].owner === me.id);
+    // Grundstücke als kompakte Kacheln (2 Spalten), nach Farbgruppen sortiert wie auf dem Brett
     const props = own.map((f) => {
       const pr = g.props[f.index];
-      return `<div class="c-prop${pr.mortgaged ? ' m' : ''}" data-f="${f.index}"><span class="sw" style="background:${fieldColor(f)}"></span>
-        <span class="nm">${esc(f.name)}</span><span class="hs">${pr.houses === 5 ? '🏨' : '🏠'.repeat(pr.houses)}${pr.mortgaged ? ' Hyp.' : ''}</span></div>`;
-    }).join('') || '<div class="c-empty">Noch keine Grundstücke</div>';
+      const hs = pr.houses === 5 ? '🏨' : pr.houses ? `🏠×${pr.houses}` : '';
+      return `<button type="button" class="c-tile${pr.mortgaged ? ' m' : ''}" data-f="${f.index}" style="--fc:${fieldColor(f)}">
+        <span class="nm">${esc(f.name)}</span><span class="hs">${pr.mortgaged ? 'Hypothek' : hs || (f.type === 'street' ? `Miete ${g.rentFor(f.index)} €` : f.type === 'station' ? '🚂 Bahnhof' : '⚡ Werk')}</span></button>`;
+    }).join('');
     const cur = g.cur;
-    const mine = cur.id === me.id && !g.over;
-    const others = g.players.filter((p) => p !== me).map((p) => `<span class="c-other${p.bankrupt ? ' out' : ''}${p === cur ? ' cur' : ''}" style="--c:${p.color}">
-      <span class="dot"></span>${esc(p.name)} <b>${p.bankrupt ? '💥' : `${p.money} €`}</b></span>`).join('');
+    const worth = g.netWorth(me);
+    const inOrder = g.order && g.order.length === g.players.length ? g.order.map((i) => g.players[i]) : g.players;
+    const strip = inOrder.map((p) => `<span class="c-pl${p.bankrupt ? ' out' : ''}${p === cur && !g.over ? ' cur' : ''}${p === me ? ' me' : ''}" style="--c:${p.color}">
+      <span class="dot"></span><span class="pn">${p === me ? 'Du' : esc(p.name)}</span><b>${p.bankrupt ? '💥' : `${p.money} €`}</b></span>`).join('');
+    const badges = [];
+    if (me.inJail) badges.push('🔒 Gefängnis');
+    if (me.jailCards.length) badges.push(`🎫 ${me.jailCards.length}`);
+    if (me.bankrupt) badges.push('💥 bankrott');
     el.innerHTML = `<div class="c-head" style="--c:${me.color}">
-        <div class="c-name"><span class="dot"></span>${esc(me.name)}</div>
-        <div class="c-money">${me.money} €</div>
-        <div class="c-sub">📍 ${esc(FIELDS[me.pos].name)}${me.inJail ? ' · 🔒 im Gefängnis' : ''}${me.jailCards.length ? ` · 🎫 ${me.jailCards.length} Freikarte` : ''}${me.bankrupt ? ' · 💥 bankrott' : ''}</div>
+        <div class="c-name"><span class="dot"></span><span>${figureById(me.fig)?.icon || ''} ${esc(me.name)}</span></div>
+        <div class="c-money">${me.money}<small> €</small></div>
+        <div class="c-sub"><span>📍 ${esc(FIELDS[me.pos].name)}</span><span>💎 ${worth} €</span>${badges.map((b) => `<span>${b}</span>`).join('')}</div>
       </div>
-      <div class="c-turn${mine ? ' mine' : ''}">${mine ? '🎲 Du bist dran!' : `<span class="dot" style="background:${cur.color}"></span>${esc(cur.name)} ist dran – schau auf den Bildschirm`}</div>
-      <div class="c-others">${others}</div>
-      <div class="c-sec">🏠 Deine Grundstücke (${own.length})</div>
-      <div class="c-props">${props}</div>
-      <div class="c-sec">📜 Zuletzt</div>
-      <div id="c-log" class="c-log">${(this.recent || []).map((x) => `<div>${esc(x)}</div>`).join('')}</div>`;
+      <div class="c-strip">${strip}</div>
+      ${g.event ? `<div class="c-event"><span class="ce-i">${g.event.icon}</span><span><b>${esc(g.event.title)}</b> <small>${esc(g.event.text)}</small></span></div>` : ''}
+      <div class="c-tabs" role="tablist">
+        <button type="button" data-tab="props" class="${tab === 'props' ? 'on' : ''}">🏠 Besitz <b>${own.length}</b></button>
+        <button type="button" data-tab="log" class="${tab === 'log' ? 'on' : ''}">📜 Verlauf</button>
+      </div>
+      <div class="c-pane">${tab === 'props'
+    ? (props ? `<div class="c-grid">${props}</div>` : '<div class="c-empty">Noch keine Grundstücke – kaufe welche, wenn du drauf landest.</div>')
+    : `<div id="c-log" class="c-log">${(this.recent || []).slice().reverse().map((x) => `<div>${esc(x)}</div>`).join('') || '<div class="c-empty">Noch nichts passiert.</div>'}</div>`}</div>`;
+    const pane = el.querySelector('.c-pane');
+    if (pane) pane.scrollTop = scroll;
     el.querySelectorAll('[data-f]').forEach((d) => { d.onclick = () => this.showField(+d.dataset.f); });
+    el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { this.ctrlTab = b.dataset.tab; this.renderController(); }; });
+  }
+
+  // Gameshow-Handy: Höhe der Aktionsleiste merken, damit Inhalt, Uhr und Banner nicht darunter verschwinden
+  watchDock() {
+    const bar = $('#actionbar');
+    if (!bar || this._dockObs || typeof ResizeObserver === 'undefined') return;
+    this._dockObs = new ResizeObserver(() => {
+      document.body.style.setProperty('--dock', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    });
+    this._dockObs.observe(bar);
   }
 
   toast(msg) {
@@ -327,34 +353,57 @@ export class UI {
       const bg = document.createElement('div');
       bg.className = 'pay-bg';
       bg.innerHTML = `<div class="pay-side" aria-hidden="true"><span>2×</span></div>
+        <button type="button" class="pay-pill" aria-label="Offene Zahlung anzeigen">💳 <b>${amount} €</b> offen<span>Bezahlen ›</span></button>
         <div class="pay-sheet" role="dialog" aria-label="Zahlung bestätigen">
           <div class="pay-grab"></div>
-          <div class="pay-head">💳 Stadtbaron Wallet</div>
-          <div class="ccard pay-card" style="--c:${p.color}">
-            <div class="cc-bank">STADTBARON BANK</div><div class="cc-chip"></div>
-            <div class="cc-num">•••• ${num}</div><div class="cc-name">${esc(p.name.toUpperCase())}</div>
+          <button type="button" class="pay-min" aria-label="Zahlung minimieren">⌄</button>
+          <div class="pay-tap">
+            <div class="pay-top">
+              <div class="ccard pay-card" style="--c:${p.color}">
+                <div class="cc-bank">STADTBARON</div><div class="cc-chip"></div>
+                <div class="cc-num">•••• ${num}</div>
+              </div>
+              <div class="pay-info">
+                <div class="pay-amt">${amount} €</div>
+                <div class="pay-to">an ${to}</div>
+                ${reason ? `<div class="pay-for">${esc(reason)}</div>` : ''}
+              </div>
+            </div>
+            <div class="pay-bal"></div>
+            <button type="button" class="pay-confirm">
+              <span class="pay-icon"><span class="pay-face">🙂</span></span>
+              <span class="pay-msg">Zum Bezahlen doppelt tippen</span>
+            </button>
           </div>
-          <div class="pay-rows">
-            <div><span>An</span><b>${to}</b></div>
-            ${reason ? `<div><span>Für</span><b>${esc(reason)}</b></div>` : ''}
-            <div class="pay-total"><span>Betrag</span><b>${amount} €</b></div>
+          <div class="pay-alt">
+            <button type="button" class="btn" data-x="trade">🤝 Handeln</button>
+            <button type="button" class="btn" data-x="manage">🏗 Verwalten</button>
           </div>
-          <button type="button" class="pay-confirm">
-            <span class="pay-icon"><span class="pay-face">🙂</span></span>
-            <span class="pay-msg">Zum Bezahlen doppelt tippen</span>
-          </button>
         </div>`;
       document.body.appendChild(bg); // über allem, auch über der Handy-Steuerleiste
       requestAnimationFrame(() => bg.classList.add('open'));
       const btn = bg.querySelector('.pay-confirm');
       const msg = bg.querySelector('.pay-msg');
+      const bal = bg.querySelector('.pay-bal');
+      const showBal = () => {
+        const short = p.money < amount;
+        bal.innerHTML = `Kontostand: <b>${p.money} €</b>${short ? ' · <span class="short">reicht nicht – erst Geld beschaffen</span>' : ''}`;
+      };
+      showBal();
       let done = false;
-      const close = () => { bg.classList.remove('open'); setTimeout(() => bg.remove(), 300); };
+      // Minimieren: Bezahlblatt wird zur kleinen Leiste oben, das Handy bleibt bedienbar (handeln, bauen …)
+      const setMini = (on) => {
+        if (done) return;
+        bg.classList.toggle('mini', on);
+        if (!on) showBal();
+      };
+      const close = () => { bg.classList.remove('open'); bg.classList.add('closing'); setTimeout(() => bg.remove(), 300); };
       const untrack = this.track(p, () => { if (done) return; done = true; close(); resolve(); });
       const vibrate = (pat) => { try { if (navigator.vibrate) navigator.vibrate(pat); } catch (e) { /* egal */ } };
       const pay = () => {
         if (done) return;
         done = true;
+        bg.classList.remove('mini');
         bg.classList.add('scanning');
         msg.textContent = 'Gesicht wird erkannt …';
         vibrate(20);
@@ -368,9 +417,9 @@ export class UI {
           setTimeout(() => { untrack(); close(); resolve(); }, 850);
         }, 750);
       };
-      // Doppeltipp: zwei Tipps innerhalb von 450 ms – irgendwo auf dem Bezahlblatt
+      // Doppeltipp: zwei Tipps innerhalb von 450 ms – auf Karte, Betrag oder Bezahlsymbol
       let last = 0;
-      bg.addEventListener('pointerdown', (e) => {
+      bg.querySelector('.pay-tap').addEventListener('pointerdown', (e) => {
         if (done) return;
         const now = performance.now();
         if (now - last < 450) { pay(); return; }
@@ -381,6 +430,20 @@ export class UI {
         e.preventDefault();
       });
       btn.addEventListener('dblclick', pay); // Maus: Doppelklick
+      bg.querySelector('.pay-min').onclick = () => setMini(true);
+      bg.querySelector('.pay-pill').onclick = () => setMini(false);
+      // Auf den abgedunkelten Hintergrund tippen = minimieren
+      bg.addEventListener('pointerdown', (e) => { if (e.target === bg) setMini(true); });
+      // Während der Zahlung weiter handeln oder Besitz verwalten – danach kommt das Bezahlblatt zurück
+      bg.querySelectorAll('[data-x]').forEach((b) => {
+        b.onclick = async () => {
+          const g = this.game;
+          if (b.dataset.x === 'trade' && !g.canActNow(p)) { this.toast(`⏸️ ${g.actBlockReason(p)}`); return; }
+          setMini(true);
+          await (b.dataset.x === 'trade' ? this.openTrade(p) : this.openManage(p));
+          setMini(false);
+        };
+      });
     });
   }
 
@@ -462,7 +525,8 @@ export class UI {
     let el = document.getElementById('city-event');
     const e = this.game.event;
     if (!this.controller) this.view?.setCityEvent?.(e);
-    if (!e) { if (el) el.remove(); return; }
+    // Gameshow-Handy: Banner steht kompakt in der Übersicht (renderController)
+    if (!e || this.controller) { if (el) el.remove(); return; }
     if (!el) {
       el = document.createElement('div');
       el.id = 'city-event';
@@ -502,7 +566,58 @@ export class UI {
     if (extra) extra.innerHTML = parts.slice(1).join(' · ');
   }
 
+  // Gameshow-Handy: feste Aktionsleiste unten – großer Hauptknopf, darunter immer Verwalten und Handeln
+  renderDock() {
+    const g = this.game;
+    const p = g.cur;
+    const me = g.players[this.myId];
+    const acts = $('#actions');
+    if (!me || !acts) return;
+    if (g.over) { acts.innerHTML = '<div class="c-status">🏁 Spiel beendet</div>'; return; }
+    if (me.bankrupt) { acts.innerHTML = '<div class="c-status">💥 Du bist ausgeschieden – schau weiter zu!</div>'; return; }
+    const pend = this.pending && this.pending.p.id === me.id ? this.pending : null;
+    const main = [];
+    if (pend) {
+      const ph = pend.phase;
+      if (ph === 'roll') main.push('<button class="btn big primary" data-a="roll">🎲 Würfeln</button>');
+      if (ph === 'order') main.push('<button class="btn big primary" data-a="roll">🎲 Um den Start würfeln</button>');
+      if (ph === 'end') main.push('<button class="btn big green" data-a="end">✔ Zug beenden</button>');
+      if (ph === 'jail') {
+        main.push('<button class="btn big primary" data-a="roll">🎲 Pasch versuchen</button>');
+        main.push(`<div class="c-row"><button class="btn gold" data-a="pay" ${p.money < JAIL_FINE ? 'disabled' : ''}>💶 ${JAIL_FINE} € zahlen</button>
+          ${me.jailCards.length ? '<button class="btn green" data-a="card">🎫 Freikarte</button>' : ''}</div>`);
+      }
+    }
+    const status = pend ? ''
+      : p.id === me.id ? '<div class="c-status mine"><span class="dot" style="background:' + me.color + '"></span>Du bist dran – schau auf den Bildschirm</div>'
+        : `<div class="c-status"><span class="dot" style="background:${p.color}"></span><b>${esc(p.name)}</b>&nbsp;ist dran</div>`;
+    const ok = g.canActNow(me) && (!pend || pend.phase !== 'order');
+    acts.innerHTML = `${status}${main.join('')}
+      <div class="c-row c-sub-acts">
+        <button class="btn" data-o="manage">🏗 Verwalten</button>
+        <button class="btn${ok ? '' : ' soft-off'}" data-o="trade">🤝 Handeln</button>
+      </div>`;
+    acts.classList.toggle('mine', !!pend);
+    acts.querySelectorAll('[data-o]').forEach((b) => {
+      b.onclick = () => {
+        if (b.dataset.o === 'manage') return this.openManage(me);
+        if (!g.canActNow(me)) { this.toast(`⏸️ ${g.actBlockReason(me)}`); return; }
+        return this.openTrade(me);
+      };
+    });
+    acts.querySelectorAll('[data-a]').forEach((b) => {
+      b.onclick = () => {
+        const cur = this.pending;
+        if (!cur) return;
+        this.pending = null;
+        this.renderActions();
+        cur.resolve(b.dataset.a);
+      };
+    });
+  }
+
   renderActions() {
+    if (this.controller) { this.updateBank(); this.renderDock(); return; }
     const g = this.game;
     const p = g.cur;
     const info = $('#turn-info');
@@ -783,7 +898,8 @@ export class UI {
           Bargeld: ${p.money} € · Maximal erzielbar: ${g.liquidValue(p)} €</div>` : '';
         const btns = debt
           ? `<button class="btn big green" data-a="paydebt" ${p.money >= debt.amount ? '' : 'disabled'}>💶 Bezahlen</button>
-             <button class="btn big primary" data-a="bankrupt">💥 Bankrott erklären</button>`
+             <button class="btn big" data-a="trade" ${g.canActNow(p) && g.activePlayers().length > 1 ? '' : 'disabled'}>🤝 Handeln</button>
+             <button class="btn big danger-soft" data-a="bankrupt">💥 Bankrott erklären</button>`
           : plan.length
             ? `<button class="btn big green" data-a="buildplan">💳 ${plan.length} ${plan.length === 1 ? 'Gebäude' : 'Gebäude'} bauen – ${chk.total} € bezahlen</button>
                <button class="btn big" data-a="clearplan">✖ Plan verwerfen</button>`
@@ -824,6 +940,13 @@ export class UI {
                 m.style.display = '';
                 await this.doAction('unmortgage', p, i);
                 break;
+              case 'trade':
+                // Geld per Tausch beschaffen – danach zurück in den Dialog
+                if (!g.canActNow(p)) { this.toast(`⏸️ ${g.actBlockReason(p)}`); break; }
+                m.style.display = 'none';
+                await this.openTrade(p);
+                m.style.display = '';
+                break;
               case 'close': m.close(); resolve('closed'); return;
               case 'paydebt': m.close(); resolve('paid'); return;
               case 'bankrupt':
@@ -849,46 +972,80 @@ export class UI {
   openTrade(p, init = null) {
     const g = this.game;
     const others = g.activePlayers().filter((o) => o.id !== p.id);
-    if (!others.length) return;
-    const m = this.modal('<div class="trade"></div>');
-    let partner = (init && others.find((o) => o.id === init.partner)) || others[0];
-    const render = () => {
-      const pre = init && init.partner === partner.id ? init : null;
-      const list = (pl, side) => FIELDS.filter((f) => BUYABLE(f) && g.props[f.index].owner === pl.id).map((f) => {
-        const ok = g.tradeable(pl, f.index);
-        const chk = ok && pre && (side === 'give' ? pre.give : pre.get).includes(f.index);
-        return `<label class="it" style="${ok ? '' : 'opacity:.4'}"><input type="checkbox" data-s="${side}" value="${f.index}" ${ok ? '' : 'disabled'} ${chk ? 'checked' : ''}/>
-          <span class="sw" style="background:${fieldColor(f)}"></span>${esc(f.name)}${g.props[f.index].mortgaged ? ' (Hyp.)' : ''}</label>`;
-      }).join('') || '<i style="color:#9fb0c2">Keine Grundstücke</i>';
-      m.querySelector('.trade').innerHTML = `<h2>🤝 Handel vorschlagen</h2>
-        <div style="margin-bottom:10px">Handelspartner: <select id="tp">${others.map((o) => `<option value="${o.id}" ${o === partner ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</select></div>
-        <div class="cols">
-          <div class="col"><h3 style="color:${p.color}">Du gibst (${esc(p.name)})</h3>${list(p, 'give')}
-            <div class="money">Geld: <input type="number" id="gm" min="0" max="${p.money}" value="${pre ? Math.min(pre.giveMoney || 0, p.money) : 0}"/> € (max ${p.money})</div>
-            ${p.jailCards.length ? `<div class="money">Freikarten: <input type="number" id="gc" min="0" max="${p.jailCards.length}" value="0"/></div>` : ''}</div>
-          <div class="col"><h3 style="color:${partner.color}">Du bekommst (${esc(partner.name)})</h3>${list(partner, 'get')}
-            <div class="money">Geld: <input type="number" id="pm" min="0" max="${partner.money}" value="${pre ? Math.min(pre.getMoney || 0, partner.money) : 0}"/> € (max ${partner.money})</div>
-            ${partner.jailCards.length ? `<div class="money">Freikarten: <input type="number" id="pc" min="0" max="${partner.jailCards.length}" value="0"/></div>` : ''}</div>
-        </div>
-        <p style="font-size:12px;color:#9fb0c2">Grundstücke mit Gebäuden in ihrer Farbgruppe können nicht gehandelt werden. Wer ein Grundstück mit Hypothek übernimmt, zahlt sofort 10 % Zinsen.</p>
-        <div class="btns"><button class="btn big green" id="tsend">Angebot machen</button><button class="btn big" id="tclose">Abbrechen</button></div>`;
-      m.querySelector('#tp').onchange = (e) => { partner = g.players[+e.target.value]; render(); };
-      m.querySelector('#tclose').onclick = () => m.close();
-      m.querySelector('#tsend').onclick = async () => {
-        const val = (id) => Math.max(0, Math.floor(+(m.querySelector(id)?.value || 0)));
-        const o = {
-          from: p.id, to: partner.id,
-          give: [...m.querySelectorAll('[data-s=give]:checked')].map((c) => +c.value),
-          get: [...m.querySelectorAll('[data-s=get]:checked')].map((c) => +c.value),
-          giveMoney: val('#gm'), getMoney: val('#pm'), giveCards: val('#gc'), getCards: val('#pc'),
+    if (!others.length) return Promise.resolve(false);
+    return new Promise((done) => {
+      const m = this.modal('<div class="trade"></div>', { cls: 'trade-modal' });
+      let partner = (init && others.find((o) => o.id === init.partner)) || others[0];
+      let finished = false;
+      const finish = (v) => { if (finished) return; finished = true; done(v); };
+      // Auswahl merken, wenn der Partner gewechselt wird (eigene Seite bleibt erhalten)
+      let keep = null;
+      const render = () => {
+        const pre = init && init.partner === partner.id ? init : null;
+        const list = (pl, side) => FIELDS.filter((f) => BUYABLE(f) && g.props[f.index].owner === pl.id).map((f) => {
+          const ok = g.tradeable(pl, f.index);
+          const was = side === 'give' && keep ? keep.give.includes(f.index) : false;
+          const chk = ok && (was || (pre && (side === 'give' ? pre.give : pre.get).includes(f.index)));
+          return `<label class="it${chk ? ' on' : ''}${ok ? '' : ' no'}" style="--fc:${fieldColor(f)}"><input type="checkbox" data-s="${side}" value="${f.index}" ${ok ? '' : 'disabled'} ${chk ? 'checked' : ''}/>
+            <span class="sw"></span><span class="tn">${esc(f.name)}${g.props[f.index].mortgaged ? ' <small>Hyp.</small>' : ''}</span></label>`;
+        }).join('') || '<i class="t-none">Keine Grundstücke</i>';
+        const money = (id, max, val) => `<div class="money"><span>💶</span>
+          <button type="button" class="t-step" data-id="${id}" data-d="-50">−50</button><button type="button" class="t-step" data-id="${id}" data-d="-10">−10</button>
+          <input type="number" inputmode="numeric" id="${id}" min="0" max="${max}" value="${val}"/>
+          <button type="button" class="t-step" data-id="${id}" data-d="10">+10</button><button type="button" class="t-step" data-id="${id}" data-d="50">+50</button>
+          <small>max ${max} €</small></div>`;
+        const gm = keep ? keep.gm : pre ? Math.min(pre.giveMoney || 0, p.money) : 0;
+        m.querySelector('.trade').innerHTML = `<button class="close-x" id="tclose-x" aria-label="Schließen">✕</button><h2>🤝 Handeln</h2>
+          <div class="t-partners">${others.map((o) => `<button type="button" class="t-partner${o === partner ? ' on' : ''}" data-pid="${o.id}" style="--c:${o.color}">
+            <span class="dot"></span><span>${esc(o.name)}</span><small>${o.money} €</small></button>`).join('')}</div>
+          <div class="cols">
+            <div class="col"><h3 style="color:${p.color}">⬆ Du gibst</h3><div class="t-list">${list(p, 'give')}</div>
+              ${money('gm', p.money, gm)}
+              ${p.jailCards.length ? `<div class="money"><span>🎫</span><input type="number" id="gc" min="0" max="${p.jailCards.length}" value="0"/><small>Freikarten</small></div>` : ''}</div>
+            <div class="col"><h3 style="color:${partner.color}">⬇ Du bekommst von ${esc(partner.name)}</h3><div class="t-list">${list(partner, 'get')}</div>
+              ${money('pm', partner.money, pre ? Math.min(pre.getMoney || 0, partner.money) : 0)}
+              ${partner.jailCards.length ? `<div class="money"><span>🎫</span><input type="number" id="pc" min="0" max="${partner.jailCards.length}" value="0"/><small>Freikarten</small></div>` : ''}</div>
+          </div>
+          <p class="t-note">Grundstücke mit Gebäuden in ihrer Farbgruppe sind gesperrt. Wer eine Hypothek übernimmt, zahlt sofort 10 % Zinsen.</p>
+          <div class="btns"><button class="btn big green" id="tsend">Angebot senden</button><button class="btn big" id="tclose">Abbrechen</button></div>`;
+        keep = null;
+        m.querySelectorAll('[data-pid]').forEach((b) => {
+          b.onclick = () => {
+            if (+b.dataset.pid === partner.id) return;
+            keep = { give: [...m.querySelectorAll('[data-s=give]:checked')].map((c) => +c.value), gm: +(m.querySelector('#gm')?.value || 0) };
+            partner = g.players[+b.dataset.pid];
+            render();
+          };
+        });
+        m.querySelectorAll('label.it input').forEach((c) => { c.onchange = () => c.parentElement.classList.toggle('on', c.checked); });
+        m.querySelectorAll('.t-step').forEach((b) => {
+          b.onclick = () => {
+            const inp = m.querySelector(`#${b.dataset.id}`);
+            const max = +inp.max;
+            inp.value = Math.max(0, Math.min(max, Math.floor(+inp.value || 0) + +b.dataset.d));
+          };
+        });
+        const cancel = () => { m.close(); finish(false); };
+        m.querySelector('#tclose').onclick = cancel;
+        m.querySelector('#tclose-x').onclick = cancel;
+        m.querySelector('#tsend').onclick = async () => {
+          const val = (id) => Math.max(0, Math.floor(+(m.querySelector(id)?.value || 0)));
+          const o = {
+            from: p.id, to: partner.id,
+            give: [...m.querySelectorAll('[data-s=give]:checked')].map((c) => +c.value),
+            get: [...m.querySelectorAll('[data-s=get]:checked')].map((c) => +c.value),
+            giveMoney: val('#gm'), getMoney: val('#pm'), giveCards: val('#gc'), getCards: val('#pc'),
+          };
+          if (!g.validTrade(o)) { this.toast('Ungültiges Angebot – wähle etwas aus und prüfe die Beträge.'); return; }
+          m.close();
+          this.toast(`📨 Angebot an ${partner.name} gesendet …`);
+          const ok = await this.doAction('trade', o);
+          this.toast(ok ? `${partner.name} nimmt an! 🤝` : `${partner.name} lehnt ab.`);
+          finish(!!ok);
         };
-        if (!g.validTrade(o)) { this.toast('Ungültiges Angebot.'); return; }
-        m.close();
-        const ok = await this.doAction('trade', o);
-        this.toast(ok ? `${partner.name} nimmt an! 🤝` : `${partner.name} lehnt ab.`);
       };
-    };
-    render();
+      render();
+    });
   }
 
   tradeSummary(o) {
