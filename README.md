@@ -30,6 +30,15 @@ Läuft komplett im Browser (Three.js), auch online mit Freunden.
   Bezahlt wird am Handy wie kontaktlos mit dem Smartphone: Das Bezahlblatt fährt hoch, zweimal tippen, kurze
   Gesichtserkennung, Häkchen – fertig.
   Das Handy zeigt Kontostand, Grundstücke und die letzten Ereignisse – kein 3D, das schont den Akku.
+  Die Handy-Steuerung ist für eine Hand gebaut: oben Kontostand und Vermögen, darunter eine Leiste mit allen Spielern
+  (🎲 = am Zug), Tabs für „Besitz“ (Grundstücke als Kacheln) und „Verlauf“. Unten im Daumenbereich liegt die feste
+  Aktionsleiste mit dem großen Hauptknopf (Würfeln, Zug beenden …) und immer „🏗 Verwalten“ und „🤝 Handeln“.
+  Alle Dialoge (Kaufen, Versteigern, Handeln, Verwalten) fahren als Blatt von unten hoch; die Knöpfe bleiben immer sichtbar.
+  Beim Handeln wählt man den Partner per Antippen, Grundstücke sind antippbare Chips, Geld stellt man mit −50/−10/+10/+50 ein.
+- **Weiterhandeln beim Bezahlen:** Während eine Zahlung offen ist (Miete, Steuer, Karte …), darf man – und alle anderen –
+  weiter handeln, beleihen und verwalten. Im Bezahlblatt gibt es dafür „🤝 Handeln“ und „🏗 Verwalten“; mit ⌄ (oder Tippen
+  daneben) wird es zur kleinen Leiste „💳 … € offen“ oben, ein Tipp darauf holt es zurück. Reicht das Geld nach einem Tausch
+  nicht mehr, fragt das Spiel erst nach Geldbeschaffung. Auch im „Geld beschaffen“-Dialog gibt es jetzt „🤝 Handeln“.
 
 ## Lokal starten
 
